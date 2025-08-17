@@ -24,3 +24,235 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Form Input Styling */
+input, textarea, select {
+  color: #1f2937 !important; /* Dark gray text */
+  background-color: #ffffff !important; /* White background */
+}
+
+/* Placeholder text styling */
+input::placeholder, textarea::placeholder {
+  color: #9ca3af !important; /* Medium gray for better visibility */
+  opacity: 1 !important; /* Ensure opacity is not reduced */
+}
+
+/* Text selection styling */
+::selection {
+  background-color: #3b82f6 !important; /* Blue selection background */
+  color: #ffffff !important; /* White text on selection */
+}
+
+::-moz-selection {
+  background-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+
+/* Focus states for better visibility */
+input:focus, textarea:focus, select:focus {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure text is visible in all input types */
+input[type="text"], 
+input[type="email"], 
+input[type="password"], 
+input[type="search"], 
+input[type="url"], 
+input[type="tel"], 
+input[type="number"] {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Textarea specific styling */
+textarea {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Select dropdown styling */
+select {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Option styling in select dropdowns */
+option {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Autofill styling */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-text-fill-color: #1f2937 !important;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* Ensure proper contrast for accessibility */
+input:disabled, textarea:disabled, select:disabled {
+  color: #6b7280 !important;
+  background-color: #f3f4f6 !important;
+}
+
+/* Better focus ring visibility */
+input:focus, textarea:focus, select:focus {
+  outline: 2px solid #3b82f6 !important;
+  outline-offset: 2px !important;
+}
+
+/* Additional specificity for form elements */
+form input, form textarea, form select {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure text is visible in all contexts */
+*[class*="text-"] input,
+*[class*="text-"] textarea,
+*[class*="text-"] select {
+  color: #1f2937 !important;
+}
+
+/* Override any potential Tailwind text color conflicts */
+.text-gray-900 input,
+.text-gray-900 textarea,
+.text-gray-900 select,
+.text-gray-700 input,
+.text-gray-700 textarea,
+.text-gray-700 select {
+  color: #1f2937 !important;
+}
+
+/* Ensure placeholder text is visible */
+input::placeholder,
+textarea::placeholder {
+  color: #9ca3af !important;
+  opacity: 1 !important;
+}
+
+/* Better text selection for all elements */
+*::selection {
+  background-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+
+*::-moz-selection {
+  background-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+
+/* Additional form element styling */
+input[type="file"] {
+  color: #1f2937 !important;
+}
+
+/* Ensure text is visible in search inputs */
+input[type="search"] {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Style for number inputs */
+input[type="number"] {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure text is visible in all input states */
+input:valid,
+input:invalid,
+input:required,
+input:optional {
+  color: #1f2937 !important;
+}
+
+/* Override any potential CSS framework conflicts */
+[class*="form-"] input,
+[class*="form-"] textarea,
+[class*="form-"] select {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure text is visible in any container */
+.container input,
+.container textarea,
+.container select,
+.wrapper input,
+.wrapper textarea,
+.wrapper select {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Force text color for all form elements */
+form * input,
+form * textarea,
+form * select {
+  color: #1f2937 !important;
+}
+
+/* Ensure proper contrast for all text inputs */
+input[type="text"]:not([readonly]),
+input[type="email"]:not([readonly]),
+input[type="password"]:not([readonly]),
+textarea:not([readonly]) {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Final override for any remaining conflicts */
+* {
+  --input-text-color: #1f2937 !important;
+  --input-bg-color: #ffffff !important;
+}
+
+/* Ensure all form elements use the CSS variables */
+input, textarea, select {
+  color: var(--input-text-color) !important;
+  background-color: var(--input-bg-color) !important;
+}
+
+/* Override any Tailwind or other framework styles */
+[class*="bg-"] input,
+[class*="bg-"] textarea,
+[class*="bg-"] select {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure text is visible in any context */
+.text-gray-900 input,
+.text-gray-900 textarea,
+.text-gray-900 select,
+.text-gray-700 input,
+.text-gray-700 textarea,
+.text-gray-700 select,
+.text-gray-600 input,
+.text-gray-600 textarea,
+.text-gray-600 select {
+  color: #1f2937 !important;
+}
+
+/* Force text color for all input types */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="search"],
+input[type="url"],
+input[type="tel"],
+input[type="number"],
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"] {
+  color: #1f2937 !important;
+  background-color: #ffffff !important;
+}
