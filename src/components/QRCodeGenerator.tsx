@@ -209,6 +209,17 @@ export default function QRCodeGenerator({ onQRGenerated }: QRCodeGeneratorProps)
         originalData = data
       }
 
+      // Check data size before encryption (QR codes have practical limits)
+      const maxDataSize = 2953 // Maximum data capacity for QR code version 40 with H error correction
+      if (contentToEncode.length > maxDataSize) {
+        alert(`Data is too large for QR code generation!\n\n` +
+              `Current size: ${contentToEncode.length} characters\n` +
+              `Maximum size: ${maxDataSize} characters\n\n` +
+              `Please reduce the data size or split it into multiple QR codes.`)
+        setIsGenerating(false)
+        return
+      }
+
       // Encrypt the data
       const encrypted = encryptData(contentToEncode, encryptionAlgorithm)
       
@@ -220,6 +231,20 @@ export default function QRCodeGenerator({ onQRGenerated }: QRCodeGeneratorProps)
         timestamp: new Date().toISOString(),
         dataType: isImageMode ? 'image' : 'text',
         metadata: encodedData?.metadata
+      }
+
+      // Check final QR data size
+      const finalDataSize = JSON.stringify(qrData).length
+      if (finalDataSize > maxDataSize) {
+        alert(`Encrypted data is too large for QR code generation!\n\n` +
+              `Final size: ${finalDataSize} characters\n` +
+              `Maximum size: ${maxDataSize} characters\n\n` +
+              `Please try:\n` +
+              `1. Reduce the original data size\n` +
+              `2. Use a different encryption algorithm\n` +
+              `3. Split data into multiple QR codes`)
+        setIsGenerating(false)
+        return
       }
 
       // Generate QR code with error correction
@@ -234,63 +259,63 @@ export default function QRCodeGenerator({ onQRGenerated }: QRCodeGeneratorProps)
         }
       }
 
-      const dataUrl = await QRCode.toDataURL(JSON.stringify(qrData), qrOptions)
-      setQrCodeDataUrl(dataUrl)
+      try {
+        const dataUrl = await QRCode.toDataURL(JSON.stringify(qrData), qrOptions)
+        setQrCodeDataUrl(dataUrl)
 
-      // Analyze for threats if it's a URL
-      if (data.startsWith('http://') || data.startsWith('https://')) {
-        const analysis = await analyzeURL(data)
-        setThreatAnalysis(analysis)
-        if (analysis.isSuspicious) {
-          setShowThreatAlert(true)
-        }
-      }
-
-      // Save to database
-      if (user) {
-        await supabase.from('qr_codes').insert([
-          {
-            user_id: user.id,
-            original_data: originalData,
-            encrypted_data: JSON.stringify(qrData),
-            encryption_algorithm: encrypted.algorithm,
-            error_correction_level: errorCorrectionLevel,
-            is_suspicious: threatAnalysis?.isSuspicious || false,
-            threat_level: threatAnalysis?.threatLevel || 'low'
+        // Analyze for threats if it's a URL
+        if (data.startsWith('http://') || data.startsWith('https://')) {
+          const analysis = await analyzeURL(data)
+          setThreatAnalysis(analysis)
+          if (analysis.isSuspicious) {
+            setShowThreatAlert(true)
           }
-        ])
+        }
 
-        // Log threat if detected
-        if (threatAnalysis?.isSuspicious) {
-          await supabase.from('threat_logs').insert([
+        // Save to database
+        if (user) {
+          await supabase.from('qr_codes').insert([
             {
               user_id: user.id,
-              threat_type: 'suspicious_url',
-              threat_level: threatAnalysis.threatLevel,
-              description: `Generated QR code with suspicious URL: ${threatAnalysis.description}`,
-              status: 'detected'
+              original_data: originalData,
+              encrypted_data: JSON.stringify(qrData),
+              encryption_algorithm: encryptionAlgorithm,
+              error_correction_level: errorCorrectionLevel,
+              is_suspicious: threatAnalysis?.isSuspicious || false,
+              threat_level: threatAnalysis?.threatLevel || 'low'
             }
           ])
-        }
 
-        onQRGenerated()
+          // Log threat if detected
+          if (threatAnalysis?.isSuspicious) {
+            await supabase.from('threat_logs').insert([
+              {
+                user_id: user.id,
+                threat_type: 'suspicious_generation',
+                threat_level: threatAnalysis.threatLevel,
+                description: `Generated QR code with suspicious content: ${threatAnalysis.description}`,
+                status: 'detected'
+              }
+            ])
+          }
+        }
+      } catch (qrError: any) {
+        console.error('QR code generation error:', qrError)
+        
+        if (qrError.message?.includes('too big') || qrError.message?.includes('too large')) {
+          alert(`QR code generation failed: Data is too large!\n\n` +
+                `Please reduce the data size or split it into multiple QR codes.`)
+        } else {
+          alert(`QR code generation failed: ${qrError.message || 'Unknown error'}\n\n` +
+                `Please try reducing the data size or using different settings.`)
+        }
+        setIsGenerating(false)
+        return
       }
+
     } catch (error) {
       console.error('Error generating QR code:', error)
-      
-      // Provide specific error messages for common issues
-      const errorMessage = error instanceof Error ? error.message : String(error)
-      
-      if (errorMessage.includes('too big') || errorMessage.includes('Data too long')) {
-        alert('The image data is too large for QR code generation. Please try:\n\n' +
-              '1. A much smaller image (under 100KB)\n' +
-              '2. A simpler image with fewer details\n' +
-              '3. Use text mode instead')
-      } else if (errorMessage.includes('Invalid data')) {
-        alert('The image data is invalid. Please try a different image file.')
-      } else {
-        alert('Error generating QR code. Please try again or use a different image.')
-      }
+      alert('Error generating QR code. Please try again.')
     } finally {
       setIsGenerating(false)
     }

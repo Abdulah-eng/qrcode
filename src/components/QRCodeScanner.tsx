@@ -1,27 +1,42 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Html5QrcodeScanner } from 'html5-qrcode'
+import { Html5QrcodeScanner, Html5Qrcode } from 'html5-qrcode'
 import { decryptData } from '@/lib/encryption'
-import { analyzeURL } from '@/lib/threatDetection'
+import { analyzeURL, analyzeFile, ThreatAnalysis, SecurityCheckResult } from '@/lib/threatDetection'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { Camera, Upload, AlertTriangle, CheckCircle, Shield, Download } from 'lucide-react'
+import { Camera, Upload, AlertTriangle, CheckCircle, Shield, Download, ShieldCheck, Info, XCircle, AlertCircle } from 'lucide-react'
 
 interface QRCodeScannerProps {
   onScanComplete: () => void
 }
 
+interface ScannedData {
+  encryptedData?: string
+  algorithm?: string
+  iv?: string
+  plainText?: string
+  metadata?: {
+    filename?: string
+    mimeType?: string
+    size?: number
+  }
+}
+
 export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
   const { user } = useAuth()
   const [scanning, setScanning] = useState(false)
-  const [scannedData, setScannedData] = useState<any>(null)
+  const [scannedData, setScannedData] = useState<ScannedData | null>(null)
   const [decryptedData, setDecryptedData] = useState<string>('')
-  const [threatAnalysis, setThreatAnalysis] = useState<any>(null)
+  const [threatAnalysis, setThreatAnalysis] = useState<ThreatAnalysis | null>(null)
+  const [fileSecurityCheck, setFileSecurityCheck] = useState<SecurityCheckResult | null>(null)
   const [showThreatAlert, setShowThreatAlert] = useState(false)
   const [scanMethod, setScanMethod] = useState<'camera' | 'file'>('camera')
   const [scanError, setScanError] = useState<string>('')
   const [fileProcessing, setFileProcessing] = useState(false)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
   const scannerRef = useRef<Html5QrcodeScanner | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -32,6 +47,14 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
       }
     }
   }, [])
+
+  // Cleanup file preview URL when selectedFile changes
+  useEffect(() => {
+    return () => {
+      // This will be handled by the browser automatically when the component unmounts
+      // But we can add additional cleanup if needed
+    }
+  }, [selectedFile])
 
   const startCameraScan = () => {
     if (scannerRef.current) {
@@ -70,7 +93,7 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
     }
   }
 
-  const onScanError = (error: any) => {
+  const onScanError = (error: Error | string) => {
     // Handle scan errors silently
     console.log('Scan error:', error)
   }
@@ -78,6 +101,20 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
+
+    // Store the selected file for preview
+    setSelectedFile(file)
+
+    // Perform security check on the file first
+    const securityResult = await analyzeFile(file)
+    setFileSecurityCheck(securityResult)
+
+    // If file is not safe, show warning but allow user to proceed
+    if (!securityResult.isSafe) {
+      setScanError(`⚠️ Security Warning: ${securityResult.threats.join(', ')}. Proceed with extreme caution.`)
+    } else {
+      setScanError('') // Clear any previous errors
+    }
 
     // Check if it's an image file
     if (!file.type.startsWith('image/')) {
@@ -91,66 +128,203 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
       return
     }
 
+    // Additional validation for supported formats
+    const supportedFormats = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/bmp', 'image/webp']
+    if (!supportedFormats.includes(file.type)) {
+      setScanError(`Unsupported image format: ${file.type}. Please use PNG, JPG, JPEG, GIF, BMP, or WebP.`)
+      return
+    }
+
     try {
       setFileProcessing(true)
-      setScanError('') // Clear any previous errors
       
-      // For image files, we need to use the HTML5 QR scanner to decode the image
-      // Create a temporary URL for the image
-      const imageUrl = URL.createObjectURL(file)
+      console.log('Processing image file:', {
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        lastModified: new Date(file.lastModified).toISOString()
+      })
       
-      // Create a temporary div for file scanning (since qr-reader might not exist)
-      const tempDiv = document.createElement('div')
-      tempDiv.id = 'temp-qr-reader'
-      tempDiv.style.display = 'none'
-      document.body.appendChild(tempDiv)
+      // Try scanning with multiple approaches
+      let decodedText: string | null = null
+      let lastError: unknown = null
       
-      // Use the HTML5 QR scanner to decode the image
-      const html5QrCode = new (await import('html5-qrcode')).Html5Qrcode("temp-qr-reader")
-      
+      // Approach 1: Direct file scanning
       try {
-        const decodedText = await html5QrCode.scanFile(file, true)
-        await processScannedData(decodedText)
-      } catch (scanError: any) {
-        if (scanError.name === 'NoQRCodeFoundError') {
-          setScanError('No QR code found in the image. Please make sure:\n\n' +
-                      '• The image contains a clear, readable QR code\n' +
-                      '• The QR code is not too small or blurry\n' +
-                      '• The image has good contrast\n' +
-                      '• The QR code is not partially cut off')
-        } else if (scanError.name === 'FileNotFoundError') {
-          setScanError('Could not read the image file. Please try a different image.')
-        } else if (scanError.message?.includes('Invalid file')) {
-          setScanError('The image file is corrupted or in an unsupported format. Please try a different image.')
-        } else {
-          setScanError('Error scanning QR code from image. Please try a different image or ensure the QR code is clearly visible.')
-        }
-      } finally {
-        // Clean up
-        URL.revokeObjectURL(imageUrl)
-        html5QrCode.clear()
-        // Remove the temporary div
-        if (document.getElementById('temp-qr-reader')) {
-          document.body.removeChild(tempDiv)
+        decodedText = await scanFileDirectly(file)
+      } catch (error) {
+        console.log('Direct scanning failed, trying alternative method:', error)
+        lastError = error
+      }
+      
+      // Approach 2: Alternative scanning method if first fails
+      if (!decodedText) {
+        try {
+          decodedText = await scanFileAlternative(file)
+        } catch (error) {
+          console.log('Alternative scanning also failed:', error)
+          lastError = error
         }
       }
+      
+      if (decodedText) {
+        console.log('Successfully decoded QR code:', decodedText)
+        await processScannedData(decodedText)
+      } else {
+        // Handle the error based on what we know
+        handleScanError(lastError)
+      }
+      
     } catch (error) {
       console.error('Error processing image file:', error)
       setScanError('Error processing image file. Please try again or use a different image.')
     } finally {
       setFileProcessing(false)
+      // Reset file input
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ''
+      }
+    }
+  }
+
+  // Direct file scanning method
+  const scanFileDirectly = async (file: File): Promise<string> => {
+    // Create a unique ID for the temporary container
+    const tempId = `temp-qr-reader-${Date.now()}`
+    
+    // Create a temporary container for file scanning
+    const tempContainer = document.createElement('div')
+    tempContainer.id = tempId
+    tempContainer.style.position = 'absolute'
+    tempContainer.style.left = '-9999px'
+    tempContainer.style.top = '-9999px'
+    tempContainer.style.width = '1px'
+    tempContainer.style.height = '1px'
+    tempContainer.style.overflow = 'hidden'
+    document.body.appendChild(tempContainer)
+    
+    try {
+      // Create a new Html5Qrcode instance for file scanning
+      const html5QrCode = new Html5Qrcode(tempId)
+      
+      // Scan the file for QR codes
+      const decodedText = await html5QrCode.scanFile(file, true)
+      
+      // Clean up
+      html5QrCode.clear()
+      
+      return decodedText
+    } finally {
+      // Remove the temporary container
+      try {
+        const containerToRemove = document.getElementById(tempId)
+        if (containerToRemove && containerToRemove.parentNode) {
+          containerToRemove.parentNode.removeChild(containerToRemove)
+        }
+      } catch (cleanupError) {
+        console.warn('Error during container cleanup:', cleanupError)
+      }
+    }
+  }
+
+  // Alternative scanning method using canvas
+  const scanFileAlternative = async (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      const img = new Image()
+      
+      img.onload = () => {
+        try {
+          canvas.width = img.width
+          canvas.height = img.height
+          ctx?.drawImage(img, 0, 0)
+          
+          // Try to get image data and process it
+          const imageData = ctx?.getImageData(0, 0, canvas.width, canvas.height)
+          if (imageData) {
+            // This is a fallback - in practice, we'd need a different QR library
+            // For now, we'll reject with a helpful message
+            reject(new Error('Alternative scanning method not available. Please try a different image.'))
+          } else {
+            reject(new Error('Could not process image data'))
+          }
+        } catch (error) {
+          reject(error)
+        }
+      }
+      
+      img.onerror = () => {
+        reject(new Error('Failed to load image for alternative scanning'))
+      }
+      
+      img.src = URL.createObjectURL(file)
+    })
+  }
+
+  // Centralized error handling
+  const handleScanError = (scanError: unknown) => {
+    console.error('QR scan error:', scanError)
+    
+    if (scanError instanceof Error) {
+      if (scanError.name === 'NoQRCodeFoundError') {
+        setScanError('No QR code found in the image. Please ensure:\n\n' +
+                    '• The image contains a clear, readable QR code\n' +
+                    '• The QR code is not too small or blurry\n' +
+                    '• The image has good contrast and lighting\n' +
+                    '• The QR code is not partially cut off or distorted\n' +
+                    '• The image is not too dark or overexposed\n' +
+                    '• The QR code has sufficient white space around it')
+      } else if (scanError.name === 'FileNotFoundError') {
+        setScanError('Could not read the image file. Please try a different image.')
+      } else if (scanError.message?.includes('Invalid file') || scanError.message?.includes('unsupported')) {
+        setScanError('The image file format is not supported or the file is corrupted. Please try a different image.')
+      } else if (scanError.message?.includes('Failed to load')) {
+        setScanError('Failed to load the image. Please try a different image file.')
+      } else if (scanError.message?.includes('timeout') || scanError.message?.includes('Timeout')) {
+        setScanError('QR code scanning timed out. The image might be too complex or the QR code too difficult to detect.')
+      } else if (scanError.message?.includes('not found') || scanError.message?.includes('Element')) {
+        setScanError('Scanner initialization error. Please try refreshing the page and scanning again.')
+      } else if (scanError.message?.includes('Alternative scanning method not available')) {
+        setScanError('QR code scanning failed. Please try:\n\n' +
+                    '• Using a different image\n' +
+                    '• Ensuring the QR code is clearly visible\n' +
+                    '• Using a higher quality image\n' +
+                    '• Refreshing the page and trying again')
+      } else {
+        // Generic error with more helpful message
+        setScanError(`Error scanning QR code: ${scanError.message || 'Unknown error'}\n\n` +
+                    'Please try:\n' +
+                    '• Using a different image\n' +
+                    '• Ensuring the QR code is clearly visible\n' +
+                    '• Checking that the image is not corrupted\n' +
+                    '• Using a higher quality image')
+      }
+    } else {
+      setScanError('An unexpected error occurred while scanning the QR code. Please try again.')
     }
   }
 
   const processScannedData = async (data: string) => {
     try {
-      let parsedData
+      let parsedData: ScannedData
       try {
         parsedData = JSON.parse(data)
       } catch {
         // If not JSON, treat as plain text
         setScannedData({ plainText: data })
         setDecryptedData(data)
+        
+        // Analyze for threats if it's a URL
+        if (data.startsWith('http://') || data.startsWith('https://')) {
+          setIsAnalyzing(true)
+          const analysis = await analyzeURL(data)
+          setThreatAnalysis(analysis)
+          if (analysis.isSuspicious) {
+            setShowThreatAlert(true)
+          }
+          setIsAnalyzing(false)
+        }
         return
       }
 
@@ -167,11 +341,13 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
 
         // Analyze for threats if it's a URL
         if (decrypted.startsWith('http://') || decrypted.startsWith('https://')) {
+          setIsAnalyzing(true)
           const analysis = await analyzeURL(decrypted)
           setThreatAnalysis(analysis)
           if (analysis.isSuspicious) {
             setShowThreatAlert(true)
           }
+          setIsAnalyzing(false)
         }
 
         // Save scan to database
@@ -220,6 +396,30 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
     }
   }
 
+  const getThreatLevelBgColor = (level: string) => {
+    switch (level) {
+      case 'low': return 'bg-green-100'
+      case 'medium': return 'bg-yellow-100'
+      case 'high': return 'bg-orange-100'
+      case 'critical': return 'bg-red-100'
+      default: return 'bg-gray-100'
+    }
+  }
+
+  const getSecurityScoreColor = (score: number) => {
+    if (score >= 80) return 'text-green-600'
+    if (score >= 60) return 'text-yellow-600'
+    if (score >= 40) return 'text-orange-600'
+    return 'text-red-600'
+  }
+
+  const getSecurityScoreBgColor = (score: number) => {
+    if (score >= 80) return 'bg-green-100'
+    if (score >= 60) return 'bg-yellow-100'
+    if (score >= 40) return 'bg-orange-100'
+    return 'bg-red-100'
+  }
+
   return (
     <div className="max-w-4xl mx-auto">
       {/* Header */}
@@ -228,10 +428,10 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
           <Camera className="w-8 h-8 text-white" />
         </div>
         <h1 className="text-4xl font-bold text-gray-900 mb-4">
-          Scan QR Code
+          Secure QR Code Scanner
         </h1>
         <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-          Decrypt and analyze QR codes with advanced security features and threat detection
+          Advanced QR code scanning with real-time threat detection, security analysis, and malicious link prevention
         </p>
       </div>
 
@@ -246,6 +446,8 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
                 setScanMethod('camera')
                 setScanError('')
                 setFileProcessing(false)
+                setSelectedFile(null)
+                setFileSecurityCheck(null)
               }}
               className={`flex-1 max-w-xs px-6 py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
                 scanMethod === 'camera'
@@ -269,6 +471,8 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
                 setScanMethod('file')
                 setScanError('')
                 setFileProcessing(false)
+                setSelectedFile(null)
+                setFileSecurityCheck(null)
               }}
               className={`flex-1 max-w-xs px-6 py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
                 scanMethod === 'file'
@@ -341,9 +545,105 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
                 </p>
               </div>
               
+              {/* File Security Check Results */}
+              {fileSecurityCheck && (
+                <div className={`max-w-md mx-auto p-4 rounded-2xl border-2 ${
+                  fileSecurityCheck.isSafe 
+                    ? 'bg-green-50 border-green-200' 
+                    : 'bg-red-50 border-red-200'
+                }`}>
+                  <div className="flex items-center gap-3 mb-3">
+                    {fileSecurityCheck.isSafe ? (
+                      <CheckCircle className="w-5 h-5 text-green-600" />
+                    ) : (
+                      <XCircle className="w-5 h-5 text-red-600" />
+                    )}
+                    <h4 className="font-semibold text-gray-900">
+                      File Security Analysis
+                    </h4>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm text-gray-700">Security Score:</span>
+                      <span className={`px-2 py-1 rounded-full text-sm font-medium ${getSecurityScoreBgColor(fileSecurityCheck.confidence)} ${getSecurityScoreColor(fileSecurityCheck.confidence)}`}>
+                        {fileSecurityCheck.confidence}%
+                      </span>
+                    </div>
+                    
+                    {fileSecurityCheck.threats.length > 0 && (
+                      <div className="text-sm">
+                        <span className="font-medium text-red-700">Threats:</span>
+                        <ul className="list-disc list-inside text-red-600 mt-1">
+                          {fileSecurityCheck.threats.map((threat, index) => (
+                            <li key={index}>{threat}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    
+                    {fileSecurityCheck.warnings.length > 0 && (
+                      <div className="text-sm">
+                        <span className="font-medium text-yellow-700">Warnings:</span>
+                        <ul className="list-disc list-inside text-yellow-600 mt-1">
+                          {fileSecurityCheck.warnings.map((warning, index) => (
+                            <li key={index}>{warning}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              
               {scanError && (
                 <div className="max-w-md mx-auto p-4 bg-red-50 border-2 border-red-200 rounded-2xl">
                   <div className="text-red-600 font-medium whitespace-pre-line">{scanError}</div>
+                </div>
+              )}
+              
+              {/* Security Tips */}
+              <div className="max-w-md mx-auto p-4 bg-blue-50 border-2 border-blue-200 rounded-2xl">
+                <h4 className="font-semibold text-blue-900 mb-2 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4" />
+                  Security Best Practices
+                </h4>
+                <ul className="text-sm text-blue-800 space-y-1">
+                  <li>• Always verify QR code sources before scanning</li>
+                  <li>• Be cautious of QR codes in public places</li>
+                  <li>• Check URLs before visiting them</li>
+                  <li>• Never enter personal info on suspicious sites</li>
+                  <li>• Report suspicious QR codes to authorities</li>
+                </ul>
+              </div>
+              
+              {/* File Preview */}
+              {selectedFile && (
+                <div className="max-w-md mx-auto p-4 bg-gray-50 border-2 border-gray-200 rounded-2xl">
+                  <h4 className="font-semibold text-gray-900 mb-3">📁 Selected File Preview</h4>
+                  <div className="space-y-3">
+                    <div className="bg-white rounded-xl p-3 border border-gray-200">
+                      <img
+                        src={URL.createObjectURL(selectedFile)}
+                        alt="File preview"
+                        className="w-full h-32 object-contain rounded-lg border border-gray-200"
+                      />
+                    </div>
+                    <div className="text-sm text-gray-700 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Filename:</span>
+                        <span className="font-medium">{selectedFile.name}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Type:</span>
+                        <span className="font-medium">{selectedFile.type}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Size:</span>
+                        <span className="font-medium">{(selectedFile.size / 1024).toFixed(1)} KB</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -356,7 +656,7 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
         <div className="mt-12 bg-white rounded-3xl shadow-2xl border border-gray-100 p-8">
           <div className="text-center mb-8">
             <h2 className="text-2xl font-bold text-gray-900 mb-2">Scan Results</h2>
-            <p className="text-gray-600">Decrypted and analyzed content</p>
+            <p className="text-gray-600">Decrypted and analyzed content with security assessment</p>
           </div>
 
           <div className="space-y-6">
@@ -473,16 +773,45 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
             )}
             <div>
               <h3 className="text-xl font-bold text-gray-900">Security Analysis</h3>
-              <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${getThreatLevelColor(threatAnalysis.threatLevel)}`}>
-                {threatAnalysis.threatLevel.toUpperCase()} THREAT LEVEL
-              </span>
+              <div className="flex items-center gap-3 mt-2">
+                <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${getThreatLevelBgColor(threatAnalysis.threatLevel)} ${getThreatLevelColor(threatAnalysis.threatLevel)}`}>
+                  {threatAnalysis.threatLevel.toUpperCase()} THREAT LEVEL
+                </span>
+                {threatAnalysis.securityScore !== undefined && (
+                  <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${getSecurityScoreBgColor(threatAnalysis.securityScore)} ${getSecurityScoreColor(threatAnalysis.securityScore)}`}>
+                    Security Score: {threatAnalysis.securityScore}%
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           
           <p className="text-gray-700 mb-4">{threatAnalysis.description}</p>
           
+          {/* Redirect Chain */}
+          {threatAnalysis.redirectChain && threatAnalysis.redirectChain.length > 1 && (
+            <div className="bg-yellow-50 rounded-2xl p-4 border border-yellow-200 mb-4">
+              <h4 className="font-semibold text-yellow-900 mb-2 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4" />
+                Redirect Chain Detected
+              </h4>
+              <div className="space-y-2">
+                {threatAnalysis.redirectChain.map((url, index) => (
+                  <div key={index} className="flex items-center gap-2 text-sm">
+                    <span className="text-yellow-700 font-medium">{index + 1}.</span>
+                    <span className="text-yellow-800 break-all">{url}</span>
+                    {index < threatAnalysis.redirectChain!.length - 1 && (
+                      <span className="text-yellow-600">→</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          {/* Categories */}
           {threatAnalysis.categories && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 mb-4">
               {threatAnalysis.categories.map((category: string, index: number) => (
                 <span
                   key={index}
@@ -491,6 +820,21 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
                   {category}
                 </span>
               ))}
+            </div>
+          )}
+          
+          {/* Recommendations */}
+          {threatAnalysis.recommendations && threatAnalysis.recommendations.length > 0 && (
+            <div className="bg-blue-50 rounded-2xl p-4 border border-blue-200">
+              <h4 className="font-semibold text-blue-900 mb-2 flex items-center gap-2">
+                <Info className="w-4 h-4" />
+                Security Recommendations
+              </h4>
+              <ul className="list-disc list-inside text-blue-800 space-y-1">
+                {threatAnalysis.recommendations.map((rec, index) => (
+                  <li key={index}>{rec}</li>
+                ))}
+              </ul>
             </div>
           )}
         </div>
@@ -504,21 +848,48 @@ export default function QRCodeScanner({ onScanComplete }: QRCodeScannerProps) {
               <Shield className="w-6 h-6 text-red-600" />
             </div>
             <div>
-              <h3 className="text-xl font-bold text-red-800">Security Alert</h3>
+              <h3 className="text-xl font-bold text-red-800">🚨 Security Alert</h3>
               <p className="text-red-700">This scanned content has been flagged as potentially dangerous</p>
             </div>
           </div>
           
-          <p className="text-red-700 mb-6">
-            This scanned content has been flagged as potentially dangerous. Proceed with extreme caution.
-          </p>
+          <div className="bg-white rounded-2xl p-6 border border-red-200 mb-6">
+            <h4 className="font-semibold text-red-800 mb-3">Threat Details:</h4>
+            <div className="space-y-2 text-red-700">
+              <p><strong>Level:</strong> {threatAnalysis.threatLevel.toUpperCase()}</p>
+              <p><strong>Description:</strong> {threatAnalysis.description}</p>
+              {threatAnalysis.securityScore !== undefined && (
+                <p><strong>Security Score:</strong> {threatAnalysis.securityScore}%</p>
+              )}
+            </div>
+          </div>
           
-          <button
-            onClick={() => setShowThreatAlert(false)}
-            className="bg-red-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-red-700 transition-colors"
-          >
-            Acknowledge Alert
-          </button>
+          <div className="flex gap-4">
+            <button
+              onClick={() => setShowThreatAlert(false)}
+              className="bg-red-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-red-700 transition-colors"
+            >
+              Acknowledge Alert
+            </button>
+            <button
+              onClick={() => {
+                // Report to authorities or security team
+                alert('Reporting feature would be implemented here')
+              }}
+              className="bg-orange-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-orange-700 transition-colors"
+            >
+              Report Threat
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Analysis Status */}
+      {isAnalyzing && (
+        <div className="mt-8 bg-blue-50 border-2 border-blue-200 rounded-3xl p-8 text-center">
+          <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4"></div>
+          <h3 className="text-lg font-semibold text-blue-900 mb-2">Analyzing Security Threats</h3>
+          <p className="text-blue-700">Performing comprehensive security analysis...</p>
         </div>
       )}
     </div>

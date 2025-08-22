@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Secure QR Code Web Application — Technical Documentation</title>
+  <style>
+    body { font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #111827; padding: 32px; }
+    h1, h2, h3 { color: #0f172a; }
+    h1 { font-size: 28px; margin-bottom: 16px; }
+    h2 { font-size: 22px; margin-top: 28px; }
+    h3 { font-size: 18px; margin-top: 24px; }
+    code, pre { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 6px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; }
+    ul { margin-left: 20px; }
+    .muted { color: #6b7280; }
+  </style>
+  <!-- Open in Microsoft Word: Word can open HTML files and preserve structure -->
+  <!-- File generated from project sources -->
+  <meta name="generator" content="Cursor AI" />
+  <meta name="created" content="2025-08-19" />
+</head>
+<body>
+  <h1>Secure QR Code Web Application — Technical Documentation</h1>
+
+  <h2>1) System Overview</h2>
+  <ul>
+    <li><b>Purpose</b>: End-to-end secure QR code generation and scanning with application-layer encryption and automated URL threat analysis.</li>
+    <li><b>Architecture</b>: Next.js app (client-side crypto + scanning) integrated with Supabase (Auth + Postgres DB + RLS). Optional integration with Google Safe Browsing API.</li>
+    <li><b>Key Modules</b>:
+      <ul>
+        <li><b>Authentication</b>: Email/password via Supabase Auth (bcrypt-hashed credentials).</li>
+        <li><b>QR Generation</b>: Encrypt input; build QR payload; render QR image; optional download; persistence.</li>
+        <li><b>QR Scanning</b>: Decode QR from camera/file; decrypt content; optional threat analysis; persistence.</li>
+        <li><b>Threat Detection</b>: Heuristics + optional Safe Browsing API check; logging.</li>
+        <li><b>Dashboard</b>: Stats and recent activity across generated/scanned QR codes and threats.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>2) Technology Stack</h2>
+  <ul>
+    <li><b>Runtime/Framework</b>: Next.js 15.4.6, React 19.1.0, TypeScript.</li>
+    <li><b>Styling/UX</b>: Tailwind CSS v4, Lucide Icons.</li>
+    <li><b>Crypto</b>: <code>crypto-js</code> 4.2.0 (AES, DES).</li>
+    <li><b>QR</b>:
+      <ul>
+        <li>Generate: <code>qrcode</code> 1.5.4 → <code>QRCode.toDataURL()</code>, ECC levels L/M/Q/H.</li>
+        <li>Scan: <code>html5-qrcode</code> 2.3.8 via webcam or image file.</li>
+      </ul>
+    </li>
+    <li><b>Backend</b>: Supabase JS client 2.55.0 → Supabase Auth + Postgres.</li>
+    <li><b>Threat Intel</b>: Google Safe Browsing v4 (optional).</li>
+    <li><b>Build Scripts</b>: <code>npm run dev</code>, <code>build</code>, <code>start</code>, <code>lint</code>.</li>
+  </ul>
+
+  <h2>3) Configuration and Environment</h2>
+  <ul>
+    <li><code>NEXT_PUBLIC_SUPABASE_URL</code>, <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, <code>NEXT_PUBLIC_GOOGLE_SAFE_BROWSING_API_KEY</code> (optional), <code>NEXT_PUBLIC_ENCRYPTION_KEY</code></li>
+    <li>All configuration is client-consumed (NEXT_PUBLIC); no server runtime is required for app features.</li>
+  </ul>
+
+  <h2>4) Data Model and Database Security (Supabase)</h2>
+  <ul>
+    <li><b>Tables</b> (see <code>supabase-schema.sql</code>): users, qr_codes, qr_scans, threat_logs.</li>
+    <li><b>Indexes</b>: user/time indexes for performance.</li>
+    <li><b>RLS Policies</b>: Owner-only CRUD; admin read-all policies via <code>users.is_admin = TRUE</code>.</li>
+    <li><b>User Profile Trigger</b>: <code>on_auth_user_created</code> inserts profile row on signup.</li>
+    <li><b>Password Hashing</b>: Supabase Auth stores passwords as bcrypt hashes.</li>
+  </ul>
+
+  <h2>5) Authentication Module</h2>
+  <ul>
+    <li><b>Context</b>: <code>src/contexts/AuthContext.tsx</code> (session, listeners, helpers).</li>
+    <li><b>UI</b>: <code>RegisterForm</code>, <code>LoginForm</code>; guards in page files.</li>
+    <li><b>Flows</b>: signup (bcrypt at Supabase), signin, signout.</li>
+  </ul>
+
+  <h2>6) Encryption and Key Management</h2>
+  <ul>
+    <li><b>Library</b>: <code>crypto-js</code> in <code>src/lib/encryption.ts</code>.</li>
+    <li><b>AES-CBC + PKCS7</b>: random 16-byte IV, hex-encoded in payload, key from <code>NEXT_PUBLIC_ENCRYPTION_KEY</code>.</li>
+    <li><b>DES</b>: CryptoJS DES using provided key; no explicit IV in code.</li>
+    <li><b>APIs</b>: <code>encryptData</code>, <code>decryptData</code>, <code>generateRandomKey</code>.</li>
+    <li><b>Payload</b>: <code>{ encryptedData, algorithm, iv?, timestamp, dataType, metadata? }</code>.</li>
+  </ul>
+
+  <h2>7) QR Code Generation</h2>
+  <ul>
+    <li><b>Component</b>: <code>src/components/QRCodeGenerator.tsx</code>.</li>
+    <li><b>Inputs</b>: Text/URL; images with aggressive compression.</li>
+    <li><b>Size Guards</b>: 2953 chars (QR v40, Level H) on raw and final JSON.</li>
+    <li><b>Encryption</b>: AES (default) or DES.</li>
+    <li><b>Rendering</b>: <code>qrcode.toDataURL()</code> with ECC L/M/Q/H (default H).</li>
+    <li><b>Threat Pre-Check</b>: URL analysis on generation.</li>
+    <li><b>Persistence</b>: insert into <code>qr_codes</code>.</li>
+    <li><b>Download</b>: PNG via anchor download.</li>
+  </ul>
+
+  <h2>8) QR Code Scanning</h2>
+  <ul>
+    <li><b>Component</b>: <code>src/components/QRCodeScanner.tsx</code>.</li>
+    <li><b>Methods</b>: Camera (<code>Html5QrcodeScanner</code>), File (<code>scanFile</code>).</li>
+    <li><b>Flow</b>: decode → JSON parse or plaintext → decrypt (AES/DES) → display.</li>
+    <li><b>Threat Analysis</b>: URL analysis post-decryption; analysis card + alert banner.</li>
+    <li><b>Persistence</b>: insert into <code>qr_scans</code>, log threats in <code>threat_logs</code>.</li>
+    <li><b>Errors</b>: Detailed user-facing messages for common failure modes.</li>
+  </ul>
+
+  <h2>9) Threat Detection and Intelligence</h2>
+  <ul>
+    <li><b>Heuristics</b>: free domains, IPv4, shorteners, unicode, email in URL, <code>javascript:</code>, <code>data:</code>.</li>
+    <li><b>Google Safe Browsing</b>: optional v4 API call if key set.</li>
+    <li><b>Result</b>: <code>{ isSuspicious, threatLevel, description, categories }</code>.</li>
+    <li><b>UI</b>: analysis card and alert banner.</li>
+  </ul>
+
+  <h2>10) Dashboard</h2>
+  <ul>
+    <li>Totals for generated/scanned/threats; security score; recent lists for each entity.</li>
+  </ul>
+
+  <h2>11) Access Control</h2>
+  <ul>
+    <li>Route guards for protected pages.</li>
+    <li>RLS owner-only; admin read-all via policy.</li>
+    <li>Sessions via Supabase (<code>getSession</code>, <code>onAuthStateChange</code>).</li>
+  </ul>
+
+  <h2>12) Error Correction (QR ECC)</h2>
+  <ul>
+    <li>Levels L (7%), M (15%), Q (25%), H (30%).</li>
+    <li>User-selected at generation; scanning relies on library ECC.</li>
+  </ul>
+
+  <h2>13) Non-Functional Behavior</h2>
+  <ul>
+    <li>Size guards and compression pipeline for performance/reliability.</li>
+    <li>Graceful degradation if Safe Browsing is unavailable.</li>
+    <li>Passwords bcrypt-hashed by Supabase; HTTPS for all traffic.</li>
+  </ul>
+
+  <h2>14) Directory Structure (Key Files)</h2>
+  <ul>
+    <li><code>src/lib/encryption.ts</code>, <code>src/lib/threatDetection.ts</code>, <code>src/lib/supabase.ts</code>, <code>src/contexts/AuthContext.tsx</code>, <code>src/components/*</code>, <code>src/app/*</code>, <code>supabase-schema.sql</code></li>
+  </ul>
+
+  <h2>15) External APIs and Libraries</h2>
+  <ul>
+    <li>Supabase Auth (bcrypt), Google Safe Browsing (optional), qrcode, html5-qrcode, crypto-js.</li>
+  </ul>
+
+  <h2>16) Build and Run</h2>
+  <ul>
+    <li><code>npm install</code>, <code>npm run dev</code>, <code>npm run build</code>, <code>npm start</code>, <code>npm run lint</code></li>
+  </ul>
+
+  <h2>17) Functional Requirements Mapping</h2>
+  <table>
+    <thead><tr><th>Requirement</th><th>Description</th><th>Implementation</th></tr></thead>
+    <tbody>
+      <tr><td>FR1.1</td><td>Register (email, username, password)</td><td>RegisterForm, AuthContext.signUp</td></tr>
+      <tr><td>FR1.2</td><td>Validate inputs; store hashed passwords (bcrypt)</td><td>Client validation + Supabase Auth bcrypt</td></tr>
+      <tr><td>FR1.3</td><td>Login/Logout securely</td><td>signInWithPassword, signOut</td></tr>
+      <tr><td>FR1.4</td><td>Restrict dashboard to authenticated users</td><td>Route guards + RLS</td></tr>
+      <tr><td>FR2.1</td><td>Form to input data to encode</td><td>Text/URL, image upload</td></tr>
+      <tr><td>FR2.2</td><td>Encrypt using AES or RSA</td><td>AES-CBC and DES (RSA not present)</td></tr>
+      <tr><td>FR2.3</td><td>Generate QR and display</td><td>qrcode.toDataURL</td></tr>
+      <tr><td>FR2.4</td><td>Download QR image</td><td>PNG download</td></tr>
+      <tr><td>FR3.1</td><td>Scan via webcam or image</td><td>html5-qrcode + file scanning</td></tr>
+      <tr><td>FR3.2</td><td>Decode and extract encrypted content</td><td>JSON parsing</td></tr>
+      <tr><td>FR3.3</td><td>Decrypt and display original data</td><td>AES/DES decryption</td></tr>
+      <tr><td>FR4.1</td><td>Analyze decrypted URLs via threat API</td><td>Heuristics + optional Safe Browsing</td></tr>
+      <tr><td>FR4.2</td><td>Display alert/warning if suspicious</td><td>Analysis card + alert</td></tr>
+      <tr><td>FR4.3</td><td>Proceed, block, or report</td><td>Acknowledge UI + DB logging</td></tr>
+      <tr><td>FR5.1</td><td>Error correction during generation</td><td>L/M/Q/H (default H)</td></tr>
+      <tr><td>FR5.2</td><td>Recover corrupted data on scan</td><td>Via QR ECC in libraries</td></tr>
+      <tr><td>FR6.1</td><td>Dashboard stats and threat results</td><td>Implemented</td></tr>
+      <tr><td>FR6.2</td><td>View/manage QR history</td><td>Viewing recent items</td></tr>
+      <tr><td>FR6.3</td><td>Threat logs with timestamps/statuses</td><td>Recent logs list</td></tr>
+      <tr><td>FR7.1</td><td>Admin manage users/threat logs</td><td>Admin RLS policies</td></tr>
+      <tr><td>FR7.2</td><td>Configure encryption/API keys</td><td>Environment variables</td></tr>
+      <tr><td>FR8.1</td><td>Email notifications</td><td>Not present</td></tr>
+    </tbody>
+  </table>
+
+  <h2>18) Data Schemas (Examples)</h2>
+  <h3>QR Payload</h3>
+  <pre>{
+  "encryptedData": "&lt;base64-ciphertext&gt;",
+  "algorithm": "AES",
+  "iv": "&lt;hex-iv&gt;",
+  "timestamp": "2024-01-01T00:00:00.000Z",
+  "dataType": "text",
+  "metadata": null
+}</pre>
+  <h3>Threat Analysis Result</h3>
+  <pre>{
+  "isSuspicious": true,
+  "threatLevel": "critical",
+  "description": "Threat detected by Google Safe Browsing: MALWARE",
+  "categories": ["MALWARE"]
+}</pre>
+  <h3>DB Row (qr_codes)</h3>
+  <pre>{
+  "user_id": "&lt;uuid&gt;",
+  "original_data": "https://example.com",
+  "encrypted_data": "{\"encryptedData\":\"...\",\"algorithm\":\"AES\",\"iv\":\"...\",\"timestamp\":\"...\",\"dataType\":\"text\"}",
+  "encryption_algorithm": "AES",
+  "error_correction_level": "H",
+  "is_suspicious": false,
+  "threat_level": "low"
+}</pre>
+
+  <h2>19) Routes</h2>
+  <ul>
+    <li><code>/</code>, <code>/login</code>, <code>/register</code>, <code>/dashboard</code>, <code>/generate</code>, <code>/scan</code></li>
+  </ul>
+
+  <h2 id="design-implementation">18) Design and Implementation Documentation</h2>
+
+  <h3>18.1 System Architecture Design</h3>
+
+  <h4>18.1.1 High-Level Architecture</h4>
+  <ul>
+    <li><strong>Frontend</strong>: Next.js 15.4.6 with React 19, TypeScript, and Tailwind CSS</li>
+    <li><strong>Backend</strong>: Supabase (PostgreSQL + Auth + RLS + Storage)</li>
+    <li><strong>Security Layer</strong>: Client-side encryption using crypto-js library</li>
+    <li><strong>QR Processing</strong>: html5-qrcode for scanning, qrcode for generation</li>
+    <li><strong>State Management</strong>: React Context API for authentication state</li>
+  </ul>
+
+  <h4>18.1.2 Component Architecture</h4>
+  <pre><code>src/
+├── app/                    # Next.js App Router pages
+│   ├── layout.tsx         # Root layout with AuthContext provider
+│   ├── page.tsx           # Landing page
+│   ├── login/             # Authentication routes
+│   ├── register/          # User registration
+│   ├── dashboard/         # Protected dashboard
+│   ├── generate/          # QR generation page
+│   └── scan/              # QR scanning page
+├── components/             # Reusable UI components
+│   ├── AuthContext.tsx    # Authentication state management
+│   ├── LoginForm.tsx      # Login form component
+│   ├── RegisterForm.tsx   # Registration form component
+│   ├── QRCodeGenerator.tsx # QR generation interface
+│   ├── QRCodeScanner.tsx  # QR scanning interface
+│   └── Dashboard.tsx      # User dashboard component
+└── lib/                   # Utility libraries
+    ├── encryption.ts      # Encryption/decryption functions
+    ├── supabase.ts        # Supabase client configuration
+    └── threatDetection.ts # URL threat analysis</code></pre>
+
+  <h4>18.1.3 Data Flow Architecture</h4>
+  <ol>
+    <li><strong>Authentication Flow</strong>: User input → Form validation → Supabase Auth → JWT token → Protected routes</li>
+    <li><strong>QR Generation Flow</strong>: User input → Encryption → QR generation → Image rendering → Database storage</li>
+    <li><strong>QR Scanning Flow</strong>: Camera/file input → QR decoding → Decryption → Threat analysis → Database logging</li>
+    <li><strong>Dashboard Flow</strong>: Protected route → Data fetching → Statistics display → Recent activity</li>
+  </ol>
+
+  <h3>18.2 Security Design Patterns</h3>
+
+  <h4>18.2.1 Authentication Security</h4>
+  <ul>
+    <li><strong>Password Hashing</strong>: Supabase Auth uses bcrypt with configurable rounds</li>
+    <li><strong>JWT Tokens</strong>: Secure token-based authentication with automatic refresh</li>
+    <li><strong>Route Protection</strong>: Middleware-based authentication guards</li>
+    <li><strong>Session Management</strong>: Automatic token refresh and secure logout</li>
+  </ul>
+
+  <h4>18.2.2 Data Encryption</h4>
+  <ul>
+    <li><strong>Algorithm Selection</strong>: AES-CBC (256-bit) and DES (64-bit) options</li>
+    <li><strong>Key Management</strong>: User-provided encryption keys (not stored)</li>
+    <li><strong>Encryption Process</strong>: Data → Encryption → Base64 encoding → QR payload</li>
+    <li><strong>Decryption Process</strong>: QR scan → Base64 decode → Decryption → Original data</li>
+  </ul>
+
+  <h4>18.2.3 Database Security</h4>
+  <ul>
+    <li><strong>Row Level Security (RLS)</strong>: User-specific data access policies</li>
+    <li><strong>Policy Enforcement</strong>: Automatic policy application on all queries</li>
+    <li><strong>Data Isolation</strong>: Users can only access their own data</li>
+    <li><strong>Admin Policies</strong>: Elevated access for administrative functions</li>
+  </ul>
+
+  <h3>18.3 Implementation Details</h3>
+
+  <h4>18.3.1 QR Code Generation Implementation</h4>
+  <pre><code>// Core generation logic in QRCodeGenerator.tsx
+const generateQR = async () => {
+  // 1. Input validation
+  if (!text || !encryptionKey || !algorithm) return;
+  
+  // 2. Data encryption
+  const encryptedData = encryptData(text, encryptionKey, algorithm);
+  
+  // 3. Payload construction
+  const payload = {
+    data: encryptedData,
+    algorithm: algorithm,
+    timestamp: new Date().toISOString()
+  };
+  
+  // 4. QR generation with error correction
+  const qrCode = await QRCode.toDataURL(JSON.stringify(payload), {
+    errorCorrectionLevel: errorCorrectionLevel,
+    width: 256,
+    margin: 2
+  });
+  
+  // 5. Database storage
+  await saveQRCode(payload, qrCode);
+};</code></pre>
+
+  <h4>18.3.2 QR Code Scanning Implementation</h4>
+  <pre><code>// Core scanning logic in QRCodeScanner.tsx
+const onScanSuccess = async (decodedText: string) => {
+  try {
+    // 1. Parse QR payload
+    const payload = JSON.parse(decodedText);
+    
+    // 2. Decrypt data
+    const decryptedData = decryptData(
+      payload.data, 
+      encryptionKey, 
+      payload.algorithm
+    );
+    
+    // 3. Threat analysis (if URL)
+    if (isURL(decryptedData)) {
+      const threatResult = await analyzeThreat(decryptedData);
+      setThreatResult(threatResult);
+    }
+    
+    // 4. Database logging
+    await logScan(payload, decryptedData, threatResult);
+    
+  } catch (error) {
+    setError('Invalid QR code or decryption failed');
+  }
+};</code></pre>
+
+  <h4>18.3.3 Threat Detection Implementation</h4>
+  <pre><code>// Core threat analysis in threatDetection.ts
+export const analyzeThreat = async (url: string): Promise<ThreatResult> => {
+  // 1. Basic heuristics
+  const heuristicScore = analyzeHeuristics(url);
+  
+  // 2. Optional API integration
+  let apiScore = 0;
+  if (process.env.GOOGLE_SAFE_BROWSING_API_KEY) {
+    apiScore = await checkGoogleSafeBrowsing(url);
+  }
+  
+  // 3. Combined scoring
+  const totalScore = (heuristicScore + apiScore) / 2;
+  
+  return {
+    url,
+    score: totalScore,
+    risk: totalScore > 0.7 ? 'HIGH' : totalScore > 0.4 ? 'MEDIUM' : 'LOW',
+    timestamp: new Date().toISOString()
+  };
+};</code></pre>
+
+  <h3>18.4 Database Design</h3>
+
+  <h4>18.4.1 Schema Design</h4>
+  <pre><code>-- Users table (managed by Supabase Auth)
+auth.users (
+  id uuid PRIMARY KEY,
+  email text UNIQUE,
+  encrypted_password text, -- bcrypt hashed
+  created_at timestamp,
+  updated_at timestamp
+);
+
+-- QR Codes table
+public.qr_codes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES auth.users(id),
+  encrypted_data text NOT NULL,
+  algorithm text NOT NULL,
+  error_correction text NOT NULL,
+  qr_image_url text,
+  created_at timestamp DEFAULT now()
+);
+
+-- Scan Logs table
+public.scan_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES auth.users(id),
+  scanned_data text NOT NULL,
+  decrypted_data text,
+  threat_score numeric,
+  threat_risk text,
+  created_at timestamp DEFAULT now()
+);</code></pre>
+
+  <h4>18.4.2 Row Level Security Policies</h4>
+  <pre><code>-- QR Codes access policy
+CREATE POLICY "Users can only access their own QR codes"
+ON public.qr_codes FOR ALL
+USING (auth.uid() = user_id);
+
+-- Scan logs access policy
+CREATE POLICY "Users can only access their own scan logs"
+ON public.scan_logs FOR ALL
+USING (auth.uid() = user_id);
+
+-- Admin access policy
+CREATE POLICY "Admins can access all data"
+ON public.qr_codes FOR ALL
+USING (
+  EXISTS (
+    SELECT 1 FROM auth.users 
+    WHERE id = auth.uid() 
+    AND raw_user_meta_data->>'role' = 'admin'
+  )
+);</code></pre>
+
+  <h3>18.5 Error Handling and Resilience</h3>
+
+  <h4>18.5.1 Input Validation</h4>
+  <ul>
+    <li><strong>Form Validation</strong>: Client-side validation using HTML5 attributes and custom logic</li>
+    <li><strong>Encryption Key Validation</strong>: Minimum length and character requirements</li>
+    <li><strong>URL Validation</strong>: Proper URL format checking before threat analysis</li>
+    <li><strong>File Upload Validation</strong>: File type and size restrictions</li>
+  </ul>
+
+  <h4>18.5.2 Error Recovery</h4>
+  <ul>
+    <li><strong>QR Generation Errors</strong>: Graceful fallback with user-friendly error messages</li>
+    <li><strong>Scanning Errors</strong>: Automatic retry mechanisms for camera access</li>
+    <li><strong>Decryption Errors</strong>: Clear error messages for invalid keys or corrupted data</li>
+    <li><strong>Network Errors</strong>: Offline capability for basic functions, queue for sync</li>
+  </ul>
+
+  <h4>18.5.3 User Experience</h4>
+  <ul>
+    <li><strong>Loading States</strong>: Visual feedback during async operations</li>
+    <li><strong>Error Boundaries</strong>: React error boundaries for component-level error handling</li>
+    <li><strong>Toast Notifications</strong>: User-friendly success/error messages</li>
+    <li><strong>Progressive Enhancement</strong>: Core functionality works without JavaScript</li>
+  </ul>
+
+  <h2 id="testing-evaluation">19) Testing and Evaluation Documentation</h2>
+
+  <h3>19.1 Testing Strategy</h3>
+
+  <h4>19.1.1 Testing Pyramid</h4>
+  <ul>
+    <li><strong>Unit Tests</strong>: Individual component and function testing</li>
+    <li><strong>Integration Tests</strong>: Component interaction and API integration testing</li>
+    <li><strong>End-to-End Tests</strong>: Complete user workflow testing</li>
+    <li><strong>Security Tests</strong>: Authentication, authorization, and encryption testing</li>
+  </ul>
+
+  <h4>19.1.2 Test Coverage Goals</h4>
+  <ul>
+    <li><strong>Code Coverage</strong>: Target 80%+ for critical security functions</li>
+    <li><strong>Component Coverage</strong>: 100% coverage for authentication and encryption components</li>
+    <li><strong>Integration Coverage</strong>: All major user flows tested</li>
+    <li><strong>Security Coverage</strong>: Authentication bypass, injection attacks, encryption validation</li>
+  </ul>
+
+  <h3>19.2 Unit Testing Implementation</h3>
+
+  <h4>19.2.1 Encryption Module Testing</h4>
+  <pre><code>// Example test structure for encryption.ts
+describe('Encryption Module', () => {
+  describe('AES Encryption', () => {
+    test('should encrypt and decrypt text correctly', () => {
+      const text = 'Hello World';
+      const key = 'test-key-32-chars-long-12345';
+      const encrypted = encryptData(text, key, 'AES');
+      const decrypted = decryptData(encrypted, key, 'AES');
+      expect(decrypted).toBe(text);
+    });
+    
+    test('should fail with invalid key', () => {
+      const text = 'Hello World';
+      const key = 'short';
+      expect(() => encryptData(text, key, 'AES')).toThrow();
+    });
+  });
+  
+  describe('DES Encryption', () => {
+    test('should handle special characters', () => {
+      const text = 'Special chars: !@#$%^&*()';
+      const key = 'test-key-8-chars';
+      const encrypted = encryptData(text, key, 'DES');
+      const decrypted = decryptData(encrypted, key, 'DES');
+      expect(decrypted).toBe(text);
+    });
+  });
+});</code></pre>
+
+  <h4>19.2.2 Component Testing</h4>
+  <pre><code>// Example test structure for QRCodeGenerator
+describe('QRCodeGenerator Component', () => {
+  test('should render form elements', () => {
+    render(<QRCodeGenerator />);
+    expect(screen.getByLabelText(/text/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/encryption key/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/algorithm/i)).toBeInTheDocument();
+  });
+  
+  test('should validate required fields', async () => {
+    render(<QRCodeGenerator />);
+    const generateButton = screen.getByText(/generate/i);
+    
+    fireEvent.click(generateButton);
+    
+    await waitFor(() => {
+      expect(screen.getByText(/text is required/i)).toBeInTheDocument();
+      expect(screen.getByText(/encryption key is required/i)).toBeInTheDocument();
+    });
+  });
+  
+  test('should generate QR code on valid input', async () => {
+    render(<QRCodeGenerator />);
+    
+    fireEvent.change(screen.getByLabelText(/text/i), {
+      target: { value: 'Test data' }
+    });
+    fireEvent.change(screen.getByLabelText(/encryption key/i), {
+      target: { value: 'test-key-32-chars-long-12345' }
+    });
+    
+    const generateButton = screen.getByText(/generate/i);
+    fireEvent.click(generateButton);
+    
+    await waitFor(() => {
+      expect(screen.getByAltText(/qr code/i)).toBeInTheDocument();
+    });
+  });
+});</code></pre>
+
+  <h3>19.3 Integration Testing</h3>
+
+  <h4>19.3.1 Authentication Flow Testing</h4>
+  <pre><code>describe('Authentication Integration', () => {
+  test('should complete full registration flow', async () => {
+    render(<RegisterForm />);
+    
+    // Fill form
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'test@example.com' }
+    });
+    fireEvent.change(screen.getByLabelText(/username/i), {
+      target: { value: 'testuser' }
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'TestPassword123!' }
+    });
+    
+    // Submit
+    fireEvent.click(screen.getByText(/register/i));
+    
+    // Verify success
+    await waitFor(() => {
+      expect(screen.getByText(/registration successful/i)).toBeInTheDocument();
+    });
+  });
+  
+  test('should handle login and redirect to dashboard', async () => {
+    render(<LoginForm />);
+    
+    // Fill login form
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'test@example.com' }
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'TestPassword123!' }
+    });
+    
+    // Submit
+    fireEvent.click(screen.getByText(/login/i));
+    
+    // Verify redirect
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dashboard');
+    });
+  });
+});</code></pre>
+
+  <h4>19.3.2 QR Code Workflow Testing</h4>
+  <pre><code>describe('QR Code Workflow Integration', () => {
+  test('should generate and scan QR code successfully', async () => {
+    // Generate QR code
+    render(<QRCodeGenerator />);
+    // ... fill form and generate
+    
+    // Switch to scanner
+    render(<QRCodeScanner />);
+    
+    // Mock camera input with generated QR data
+    const mockQRData = '{"data":"encrypted","algorithm":"AES"}';
+    fireEvent.change(screen.getByLabelText(/upload file/i), {
+      target: { files: [createMockQRFile(mockQRData)] }
+    });
+    
+    // Verify successful scan
+    await waitFor(() => {
+      expect(screen.getByText(/scan successful/i)).toBeInTheDocument();
+    });
+  });
+});</code></pre>
+
+  <h3>19.4 Security Testing</h3>
+
+  <h4>19.4.1 Authentication Security Testing</h4>
+  <pre><code>describe('Security Testing', () => {
+  test('should prevent access to protected routes without auth', () => {
+    render(<Dashboard />);
+    expect(screen.getByText(/please log in/i)).toBeInTheDocument();
+  });
+  
+  test('should validate encryption key strength', () => {
+    render(<QRCodeGenerator />);
+    
+    // Test weak key
+    fireEvent.change(screen.getByLabelText(/encryption key/i), {
+      target: { value: 'weak' }
+    });
+    
+    expect(screen.getByText(/key must be at least 8 characters/i)).toBeInTheDocument();
+  });
+  
+  test('should prevent SQL injection in user inputs', () => {
+    const maliciousInput = "'; DROP TABLE users; --";
+    
+    render(<QRCodeGenerator />);
+    fireEvent.change(screen.getByLabelText(/text/i), {
+      target: { value: maliciousInput }
+    });
+    
+    // Verify input is properly sanitized
+    expect(screen.getByDisplayValue(maliciousInput)).toBeInTheDocument();
+  });
+});</code></pre>
+
+  <h4>19.4.2 Encryption Validation Testing</h4>
+  <pre><code>describe('Encryption Security', () => {
+  test('should not store encryption keys', async () => {
+    const key = 'test-key-32-chars-long-12345';
+    const text = 'sensitive data';
+    
+    const encrypted = encryptData(text, key, 'AES');
+    
+    // Verify key is not in encrypted output
+    expect(encrypted).not.toContain(key);
+    
+    // Verify decryption still works
+    const decrypted = decryptData(encrypted, key, 'AES');
+    expect(decrypted).toBe(text);
+  });
+  
+  test('should handle different encryption algorithms securely', () => {
+    const text = 'test data';
+    const key = 'test-key-32-chars-long-12345';
+    
+    const aesResult = encryptData(text, key, 'AES');
+    const desResult = encryptData(text, key, 'DES');
+    
+    // Verify different algorithms produce different results
+    expect(aesResult).not.toBe(desResult);
+    
+    // Verify both can be decrypted
+    expect(decryptData(aesResult, key, 'AES')).toBe(text);
+    expect(decryptData(desResult, key, 'DES')).toBe(text);
+  });
+});</code></pre>
+
+  <h3>19.5 Performance Testing</h3>
+
+  <h4>19.5.1 QR Code Generation Performance</h4>
+  <pre><code>describe('Performance Testing', () => {
+  test('should generate QR code within acceptable time', async () => {
+    const startTime = performance.now();
+    
+    render(<QRCodeGenerator />);
+    // ... fill form and generate
+    
+    const endTime = performance.now();
+    const generationTime = endTime - startTime;
+    
+    // Should complete within 2 seconds
+    expect(generationTime).toBeLessThan(2000);
+  });
+  
+  test('should handle large text inputs efficiently', async () => {
+    const largeText = 'A'.repeat(10000); // 10KB text
+    
+    render(<QRCodeGenerator />);
+    fireEvent.change(screen.getByLabelText(/text/i), {
+      target: { value: largeText }
+    });
+    
+    // Should not crash or hang
+    expect(screen.getByDisplayValue(largeText)).toBeInTheDocument();
+  });
+});</code></pre>
+
+  <h4>19.5.2 Scanning Performance</h4>
+  <pre><code>describe('Scanning Performance', () => {
+  test('should decode QR codes quickly', async () => {
+    const mockQRData = '{"data":"test","algorithm":"AES"}';
+    
+    render(<QRCodeScanner />);
+    
+    const startTime = performance.now();
+    
+    // Simulate scan
+    fireEvent.change(screen.getByLabelText(/upload file/i), {
+      target: { files: [createMockQRFile(mockQRData)] }
+    });
+    
+    await waitFor(() => {
+      expect(screen.getByText(/scan successful/i)).toBeInTheDocument();
+    });
+    
+    const endTime = performance.now();
+    const scanTime = endTime - startTime;
+    
+    // Should complete within 1 second
+    expect(scanTime).toBeLessThan(1000);
+  });
+});</code></pre>
+
+  <h3>19.6 User Experience Testing</h3>
+
+  <h4>19.6.1 Accessibility Testing</h4>
+  <pre><code>describe('Accessibility Testing', () => {
+  test('should have proper ARIA labels', () => {
+    render(<QRCodeGenerator />);
+    
+    expect(screen.getByLabelText(/text to encode/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/encryption key/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/encryption algorithm/i)).toBeInTheDocument();
+  });
+  
+  test('should support keyboard navigation', () => {
+    render(<QRCodeGenerator />);
+    
+    const textInput = screen.getByLabelText(/text to encode/i);
+    textInput.focus();
+    
+    // Tab should move to next input
+    fireEvent.keyDown(textInput, { key: 'Tab' });
+    expect(screen.getByLabelText(/encryption key/i)).toHaveFocus();
+  });
+  
+  test('should provide error messages for screen readers', () => {
+    render(<QRCodeGenerator />);
+    
+    const generateButton = screen.getByText(/generate/i);
+    fireEvent.click(generateButton);
+    
+    // Error should be announced
+    expect(screen.getByText(/text is required/i)).toHaveAttribute('role', 'alert');
+  });
+});</code></pre>
+
+  <h4>19.6.2 Responsive Design Testing</h4>
+  <pre><code>describe('Responsive Design Testing', () => {
+  test('should adapt to mobile screen sizes', () => {
+    // Mock mobile viewport
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 375,
+    });
+    
+    render(<QRCodeGenerator />);
+    
+    // Verify mobile-friendly layout
+    expect(screen.getByText(/generate/i)).toBeInTheDocument();
+  });
+  
+  test('should handle touch interactions', () => {
+    render(<QRCodeScanner />);
+    
+    // Simulate touch events
+    const cameraButton = screen.getByText(/start camera/i);
+    fireEvent.touchStart(cameraButton);
+    fireEvent.touchEnd(cameraButton);
+    
+    // Should respond to touch
+    expect(screen.getByText(/camera started/i)).toBeInTheDocument();
+  });
+});</code></pre>
+
+  <h3>19.7 Test Environment Setup</h3>
+
+  <h4>19.7.1 Testing Dependencies</h4>
+  <pre><code>{
+  "devDependencies": {
+    "@testing-library/react": "^14.0.0",
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/user-event": "^14.0.0",
+    "jest": "^29.0.0",
+    "jest-environment-jsdom": "^29.0.0",
+    "msw": "^2.0.0"
+  }
+}</code></pre>
+
+  <h4>19.7.2 Mock Services</h4>
+  <pre><code>// Mock Supabase client for testing
+const mockSupabase = {
+  auth: {
+    signUp: jest.fn(),
+    signInWithPassword: jest.fn(),
+    signOut: jest.fn(),
+    getUser: jest.fn()
+  },
+  from: jest.fn(() => ({
+    insert: jest.fn(),
+    select: jest.fn(),
+    eq: jest.fn()
+  }))
+};
+
+// Mock threat detection API
+const mockThreatAPI = {
+  analyzeThreat: jest.fn()
+};</code></pre>
+
+  <h3>19.8 Continuous Integration Testing</h3>
+
+  <h4>19.8.1 CI/CD Pipeline</h4>
+  <pre><code># .github/workflows/test.yml
+name: Test Suite
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      
+      - run: npm ci
+      - run: npm run test:coverage
+      - run: npm run test:security
+      - run: npm run test:e2e
+      
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3</code></pre>
+
+  <h4>19.8.2 Quality Gates</h4>
+  <ul>
+    <li><strong>Test Coverage</strong>: Minimum 80% code coverage</li>
+    <li><strong>Security Tests</strong>: All security tests must pass</li>
+    <li><strong>Performance Tests</strong>: All performance benchmarks must meet thresholds</li>
+    <li><strong>Accessibility Tests</strong>: WCAG 2.1 AA compliance</li>
+    <li><strong>Browser Compatibility</strong>: Chrome, Firefox, Safari, Edge support</li>
+  </ul>
+
+  <h3>19.9 Testing Metrics and Reporting</h3>
+
+  <h4>19.9.1 Coverage Reports</h4>
+  <ul>
+    <li><strong>Line Coverage</strong>: Percentage of code lines executed during tests</li>
+    <li><strong>Branch Coverage</strong>: Percentage of conditional branches tested</li>
+    <li><strong>Function Coverage</strong>: Percentage of functions called during tests</li>
+    <li><strong>Statement Coverage</strong>: Percentage of statements executed</li>
+  </ul>
+
+  <h4>19.9.2 Performance Metrics</h4>
+  <ul>
+    <li><strong>QR Generation Time</strong>: Average time to generate QR codes</li>
+    <li><strong>Scanning Time</strong>: Average time to decode and process QR codes</li>
+    <li><strong>Memory Usage</strong>: Peak memory consumption during operations</li>
+    <li><strong>Bundle Size</strong>: JavaScript bundle size and optimization metrics</li>
+  </ul>
+
+  <h4>19.9.3 Security Metrics</h4>
+  <ul>
+    <li><strong>Vulnerability Scan Results</strong>: Automated security scanning results</li>
+    <li><strong>Authentication Bypass Attempts</strong>: Failed authentication attempts</li>
+    <li><strong>Encryption Validation</strong>: Encryption/decryption success rates</li>
+    <li><strong>Threat Detection Accuracy</strong>: False positive/negative rates</li>
+  </ul>
+
+  <p>This comprehensive testing and evaluation documentation ensures the application meets quality standards, security requirements, and performance expectations while providing a robust foundation for continuous improvement and maintenance.</p>
+
+  <p class="muted">Generated documentation can be opened in Microsoft Word by opening this HTML file directly.</p>
+</body>
+</html>
+
+

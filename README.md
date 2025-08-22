@@ -1,27 +1,34 @@
 # Secure QR Code Application
 
-A comprehensive web-based application that improves the security and reliability of QR codes using advanced encryption techniques, error correction methods, and threat detection.
+A comprehensive web-based application that improves the security and reliability of QR codes using advanced encryption techniques, error correction methods, and **enterprise-grade threat detection**.
 
 ## 🚀 Features
 
 ### Core Functionality
 - **Secure QR Code Generation**: Create encrypted QR codes with AES/DES encryption
 - **Advanced QR Scanning**: Scan QR codes using webcam or file upload
-- **Threat Detection**: Real-time analysis of URLs for security risks
+- **🛡️ Enterprise Threat Detection**: Real-time analysis of URLs for security risks
 - **Error Correction**: Multiple error correction levels (L, M, Q, H)
 - **User Authentication**: Secure user registration and login system
 
-### Security Features
+### 🚨 Enhanced Security Features
 - **Military-Grade Encryption**: AES and DES encryption algorithms
-- **Threat Intelligence**: Integration with Google Safe Browsing API
-- **Suspicious Pattern Detection**: Automatic detection of malicious URLs
-- **Secure Storage**: All data encrypted and stored securely in Supabase
+- **Real-time Threat Intelligence**: Integration with Google Safe Browsing API
+- **Advanced Phishing Detection**: Brand impersonation and typosquatting detection
+- **Redirect Chain Analysis**: Follows and analyzes suspicious redirects
+- **Malware Domain Detection**: Scans against known malicious patterns
+- **File Security Analysis**: Comprehensive file upload security validation
+- **Security Scoring System**: Numerical threat assessment (0-100%)
+- **Threat Categorization**: Detailed classification of security risks
+- **Automated Recommendations**: Actionable security advice for users
 
 ### User Experience
 - **Modern UI**: Beautiful, responsive design with Tailwind CSS
 - **Real-time Updates**: Live dashboard with statistics and recent activity
 - **Cross-platform**: Works on desktop and mobile devices
 - **Download Support**: Export QR codes in high-quality PNG format
+- **Security Alerts**: Real-time notifications for detected threats
+- **Admin Dashboard**: Comprehensive system oversight and user management
 
 ## 🛠️ Technology Stack
 
@@ -32,13 +39,14 @@ A comprehensive web-based application that improves the security and reliability
 - **QR Code**: qrcode library
 - **QR Scanner**: html5-qrcode
 - **Icons**: Lucide React
+- **Security**: Google Safe Browsing API, Custom threat detection algorithms
 
 ## 📋 Prerequisites
 
 - Node.js 18+ 
 - npm or yarn
 - Supabase account
-- Google Safe Browsing API key (optional)
+- **Google Safe Browsing API key (recommended for production)**
 
 ## 🚀 Installation
 
@@ -76,6 +84,50 @@ A comprehensive web-based application that improves the security and reliability
 6. **Open your browser**
    Navigate to [http://localhost:3000](http://localhost:3000)
 
+## 🛡️ Security Features Deep Dive
+
+### Threat Detection Capabilities
+
+#### URL Analysis
+- **Suspicious Pattern Detection**: Identifies dangerous protocols, free domains, IP addresses
+- **Phishing Detection**: Detects brand impersonation and typosquatting attacks
+- **Redirect Analysis**: Follows redirect chains and detects suspicious domain switching
+- **Malware Domain Checking**: Scans against known malicious patterns
+
+#### File Security
+- **Type Validation**: Blocks dangerous file types and extensions
+- **Size Limits**: Prevents oversized file uploads
+- **Pattern Detection**: Identifies suspicious filenames and hidden extensions
+- **Security Scoring**: Provides confidence levels for file safety
+
+#### Security Scoring System
+- **Low (80-100%)**: Safe to proceed
+- **Medium (60-79%)**: Exercise caution
+- **High (40-59%)**: High risk, avoid
+- **Critical (0-39%)**: Extremely dangerous
+
+### Threat Categories
+- **Malware**: Viruses, trojans, spyware, ransomware
+- **Phishing**: Fake login pages, credential theft, brand impersonation
+- **Social Engineering**: Manipulative content and deceptive practices
+- **Unwanted Software**: Adware, bloatware, potentially harmful applications
+
+## 👨‍💼 Admin Dashboard
+
+### System Overview
+- **User Management**: Complete user list with activity metrics
+- **QR Code Tracking**: Monitor all generated codes and usage patterns
+- **Scan History**: Track all QR code scans and security assessments
+- **Threat Monitoring**: Real-time threat detection and incident tracking
+- **System Analytics**: Comprehensive statistics and performance metrics
+
+### Admin Features
+- **Role-based Access Control**: Secure admin-only functionality
+- **Real-time Data**: Live updates from all system components
+- **Export Capabilities**: Data export for analysis and reporting
+- **Audit Logging**: Complete activity tracking for compliance
+- **Performance Monitoring**: System health and usage metrics
+
 ## 🗄️ Database Setup
 
 The application requires the following database tables:
@@ -95,6 +147,7 @@ The application requires the following database tables:
 ### Threat Logs Table
 - Comprehensive logging of all security threats
 - Tracks threat types, levels, and statuses
+- Enables threat trend analysis and reporting
 
 ## 🔐 Authentication
 

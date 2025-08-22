@@ -199,7 +199,7 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <div className="bg-white rounded-3xl shadow-2xl border border-gray-100 p-8 mb-12">
         <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">Quick Actions</h2>
-        <div className="grid md:grid-cols-2 gap-6">
+        <div className="grid md:grid-cols-3 gap-6">
           <Link
             href="/generate"
             className="group bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-200 rounded-2xl p-6 hover:border-blue-300 hover:shadow-lg transition-all duration-200"
@@ -226,6 +226,21 @@ export default function Dashboard() {
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">Scan QR Code</h3>
                 <p className="text-gray-600">Decrypt and analyze QR codes</p>
+              </div>
+            </div>
+          </Link>
+
+          <Link
+            href="/admin"
+            className="group bg-gradient-to-r from-purple-50 to-pink-50 border-2 border-purple-200 rounded-2xl p-6 hover:border-purple-300 hover:shadow-lg transition-all duration-200"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-gradient-to-r from-purple-600 to-pink-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform duration-200">
+                <Settings className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900">Admin Dashboard</h3>
+                <p className="text-gray-600">System overview and user management</p>
               </div>
             </div>
           </Link>
